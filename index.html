@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Quiz App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0e0f13;
+      --surface:   #16181f;
+      --surface2:  #1e2029;
+      --border:    rgba(255,255,255,0.07);
+      --gold:      #f0b429;
+      --gold-dim:  rgba(240,180,41,0.12);
+      --correct:   #34d399;
+      --wrong:     #f87171;
+      --text:      #e8eaf0;
+      --muted:     #6b7280;
+      --radius:    18px;
+    }
+
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-weight: 400;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ── grain overlay ── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── glow blob ── */
+    body::after {
+      content: '';
+      position: fixed;
+      width: 600px; height: 600px;
+      top: -200px; right: -200px;
+      background: radial-gradient(circle, rgba(240,180,41,0.06) 0%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #app {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 640px;
+      padding: 24px 16px;
+    }
+
+    /* ── card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 40px 44px 44px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.55), 0 0 0 1px var(--border);
+    }
+
+    @media (max-width: 500px) {
+      .card { padding: 28px 22px 32px; }
+    }
+
+    /* ── header strip ── */
+    .quiz-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 28px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .score-badge {
+      background: var(--gold-dim);
+      color: var(--gold);
+      border: 1px solid rgba(240,180,41,0.22);
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+
+    /* ── progress bar ── */
+    .progress-wrap {
+      height: 3px;
+      background: var(--surface2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 36px;
+    }
+
+    .progress-bar {
+      height: 100%;
+      background: var(--gold);
+      border-radius: 99px;
+      transition: width 0.5s cubic-bezier(0.4,0,0.2,1);
+      box-shadow: 0 0 10px rgba(240,180,41,0.5);
+    }
+
+    /* ── question ── */
+    .question-text {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: clamp(20px, 4vw, 26px);
+      line-height: 1.45;
+      color: var(--text);
+      margin-bottom: 32px;
+    }
+
+    /* ── options ── */
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .option-btn {
+      position: relative;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 400;
+      line-height: 1.5;
+      text-align: left;
+      padding: 14px 18px 14px 50px;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s, transform 0.14s;
+      overflow: hidden;
+    }
+
+    /* letter label */
+    .option-btn::before {
+      content: attr(data-label);
+      position: absolute;
+      left: 16px;
+      top: 50%; transform: translateY(-50%);
+      width: 22px; height: 22px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.05em;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.06);
+      color: var(--muted);
+      transition: background 0.18s, color 0.18s;
+    }
+
+    .option-btn:not([disabled]):hover {
+      background: rgba(255,255,255,0.05);
+      border-color: rgba(255,255,255,0.16);
+      transform: translateX(3px);
+    }
+
+    .option-btn:not([disabled]):hover::before {
+      background: var(--gold-dim);
+      color: var(--gold);
+    }
+
+    /* answered states */
+    .option-btn.correct {
+      background: rgba(52,211,153,0.1);
+      border-color: rgba(52,211,153,0.5);
+      color: #a7f3d0;
+    }
+    .option-btn.correct::before {
+      background: rgba(52,211,153,0.2);
+      color: var(--correct);
+    }
+
+    .option-btn.wrong {
+      background: rgba(248,113,113,0.1);
+      border-color: rgba(248,113,113,0.4);
+      color: #fca5a5;
+    }
+    .option-btn.wrong::before {
+      background: rgba(248,113,113,0.2);
+      color: var(--wrong);
+    }
+
+    .option-btn[disabled] { cursor: default; transform: none; }
+
+    /* ── slide transitions ── */
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(28px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes slideOut {
+      from { opacity: 1; transform: translateX(0); }
+      to   { opacity: 0; transform: translateX(-28px); }
+    }
+
+    #quiz-screen { animation: slideIn 0.35s cubic-bezier(0.25,0.8,0.25,1); }
+    #quiz-screen.leaving { animation: slideOut 0.28s forwards; }
+
+    /* ── end screen ── */
+    #end-screen { display: none; animation: slideIn 0.4s cubic-bezier(0.25,0.8,0.25,1); }
+
+    .end-icon {
+      font-size: 52px;
+      text-align: center;
+      margin-bottom: 20px;
+      filter: drop-shadow(0 0 18px rgba(240,180,41,0.35));
+    }
+
+    .end-title {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(26px, 6vw, 36px);
+      text-align: center;
+      line-height: 1.25;
+      margin-bottom: 8px;
+    }
+
+    .end-subtitle {
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 36px;
+    }
+
+    .score-ring-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 36px;
+    }
+
+    .score-ring {
+      width: 140px; height: 140px;
+      border-radius: 50%;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: conic-gradient(var(--gold) var(--pct), var(--surface2) 0);
+      box-shadow: 0 0 0 1px var(--border), 0 0 40px rgba(240,180,41,0.15);
+      position: relative;
+    }
+
+    .score-ring::after {
+      content: '';
+      position: absolute;
+      width: 108px; height: 108px;
+      background: var(--surface);
+      border-radius: 50%;
+    }
+
+    .score-text {
+      position: relative; z-index: 1;
+      font-family: 'Playfair Display', serif;
+      font-size: 36px;
+      color: var(--gold);
+      line-height: 1;
+    }
+
+    .score-label {
+      position: relative; z-index: 1;
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+
+    .restart-btn {
+      display: block;
+      width: 100%;
+      padding: 16px;
+      background: var(--gold);
+      color: #0e0f13;
+      border: none;
+      border-radius: 12px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: filter 0.18s, transform 0.14s, box-shadow 0.18s;
+      box-shadow: 0 4px 24px rgba(240,180,41,0.28);
+    }
+
+    .restart-btn:hover {
+      filter: brightness(1.1);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 30px rgba(240,180,41,0.38);
+    }
+    .restart-btn:active { transform: translateY(0); }
+
+    /* ── feedback chip ── */
+    .feedback-chip {
+      height: 28px;
+      margin-top: 22px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+      text-align: center;
+      transition: opacity 0.2s;
+      opacity: 0;
+    }
+    .feedback-chip.show { opacity: 1; }
+    .feedback-chip.ok   { color: var(--correct); }
+    .feedback-chip.no   { color: var(--wrong); }
+
+  </style>
+</head>
+<body>
+<div id="app">
+  <div class="card">
+
+    <!-- ─── QUIZ SCREEN ─── -->
+    <div id="quiz-screen">
+      <div class="quiz-header">
+        <span id="q-counter">Question 1 of 10</span>
+        <span class="score-badge" id="score-display">Score: 0</span>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar" id="progress-bar" style="width:0%"></div>
+      </div>
+      <p class="question-text" id="question-text">Loading…</p>
+      <div class="options" id="options-wrap"></div>
+      <div class="feedback-chip" id="feedback-chip"></div>
+    </div>
+
+    <!-- ─── END SCREEN ─── -->
+    <div id="end-screen">
+      <div class="end-icon">🏆</div>
+      <h2 class="end-title">Quiz Complete!</h2>
+      <p class="end-subtitle" id="end-subtitle">Here's how you did</p>
+      <div class="score-ring-wrap">
+        <div class="score-ring" id="score-ring">
+          <span class="score-text" id="score-ring-text">0/0</span>
+          <span class="score-label">score</span>
+        </div>
+      </div>
+      <button class="restart-btn" id="restart-btn">↺ &nbsp;Try Again</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  // ═══════════════════════════════════════════════════════════
+  //  QUESTIONS — edit freely. Format:
+  //    { q: "Question text", opts: ["A","B","C","D"], answer: 0 }
+  //  'answer' is the 0-based index of the correct option.
+  // ═══════════════════════════════════════════════════════════
+  const ALL_QUESTIONS = [
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a beágyazott rendszerekkel kapcsolatban?",
+    opts: [
+      "Windows OS-t lehet beágyazott rendszerben használni.",
+      "A beágyazott rendszerek mindig valós-idejűek.",
+      "Beágyazott rendszert csak mikrovezérlővel lehet megvalósítani.",
+      "A beágyazott rendszereknek nincs felhasználói felületük."
+    ],
+    answer: 0
+  },
+  {
+    q: "A megadott okok közül melyik NEM szól a Linux beágyazott rendszerben történő használata mellett?",
+    opts: [
+      "Az MCU-ukban rendelkezésre álló adat- és program memória nem elég.",
+      "Összetett funkciói vannak a megvalósítandó rendszernek.",
+      "Szükség van TCP/IP kommunikációra a feladat megoldása során.",
+      "A futtatandó algoritmusok számítási igénye nagy."
+    ],
+    answer: 2
+  },
+  {
+    q: "A kiber-fizikai rendszerrel (CPS) kapcsolatos állítások közül melyik IGAZ?",
+    opts: [
+      "Célja a rendszer optimalizálásának lehetővé tétele adatgyűjtéssel.",
+      "A CPS egy informatikai rendszer.",
+      "Felvállalja az automatikus beavatkozást a rendszer működésébe.",
+      "A CPS rendszer fogalma azonos az IoT fogalommal."
+    ],
+    answer: 2
+  },
+  {
+    q: "A CPS intelligens összeköttetés szinttel kapcsolatban melyik állítás IGAZ?",
+    opts: [
+      "Lényegében ez egy szenzorhálózat (mér és beavatkozik).",
+      "A fizikai beágyazó környezetből gyűjtünk adatot és avatkozunk be.",
+      "Ezen a szinten történnek számítások (edge/fog compute).",
+      "Maga is egy CPS sok aspektussal."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az Internet technológiákkal kapcsolatban melyik HAMIS a CPS-ekben?",
+    opts: [
+      "A hálózati biztonság biztosítható a mai Internet technológiákkal.",
+      "A vezeték nélküli kommunikációs technológiák nem megbízhatóak.",
+      "A CPS-ben mindig Internet technológiákat (TCP/IP) használunk.",
+      "A valós-idejűség nem biztosítható a mai Internet technológiákkal."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a MIL-STD-810 szabvánnyal kapcsolatban?",
+    opts: [
+      "Egy USA szabvány, Magyarországon nem merül fel az alkalmazása.",
+      "Megadja, hogy kell megcsinálni a berendezést.",
+      "Szabványos komponensek felhasználásával egyszerűsíthető a megfelelés.",
+      "A berendezésnek a teljes szabványt teljesítenie kell."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az strace-szel kapcsolatban melyik állítás HAMIS?",
+    opts: [
+      "Kiírja, hogy a paraméterrel megadott program milyen API hívásokat hajt végre.",
+      "Kiírja, hogy a paraméterrel megadott program milyen ABI hívásokat hajt végre.",
+      "Összetett programok esetén nehéz a kimenetét értelmezni.",
+      "A standard error kimenetre ír."
+    ],
+    answer: 0
+  },
+  {
+    q: "A rendszerchip-ekben alkalmazott CPU magokkal kapcsolatos állítások közül melyik IGAZ?",
+    opts: [
+      "Nincs MMU-juk.",
+      "Spekulatív végrehajtást és többszintű CACHE-t alkalmaznak.",
+      "Nem alkalmaznak spekulatív végrehajtást.",
+      "Jellegzetesen 1 GHz alatti az órajel frekvenciájuk."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a virtuális tárkezelés teljesítményével kapcsolatban?",
+    opts: [
+      "A valós-idejű taszkok adat és program memóriáját a tárba kell fagyasztani.",
+      "Az elérhető sebességet a laphibák gyakorisága befolyásolja.",
+      "Beágyazott rendszerekben nem okoz gondot a virtuális memória.",
+      "A vergődés (thrashing) miatt a valós-idejűség garantálása figyelmet igényel."
+    ],
+    answer: 2
+  },
+  {
+    q: "A getopt() függvénnyel kezelt CLI paraméterekre mely állítás IGAZ?",
+    opts: [
+      "Támogatja a /h jellegű Windows kompatibilis megadási módot is.",
+      "A -h és a -H CLI opció különböző.",
+      "A --help opciót a getopt() kezelni tudja.",
+      "Csak betűket és számokat kezel."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a megszakítás (interrupt) tekintetében?",
+    opts: [
+      "A megszakítás engedélyezése során meg kell adni a megszakítást kiszolgáló kódot.",
+      "A periféria ezzel jelzi kiszolgálási igényét a végrehajtó egységnek.",
+      "A megszakítások kiszolgálása garantált.",
+      "Egy periféria több okból kérhet megszakítást."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a periféria regiszter fájllal kapcsolatban?",
+    opts: [
+      "Az állapot regiszterek a periféria állapotának beállítására szolgálnak.",
+      "Egy periféria regiszter fájl mérete mindig kettő hatványa byte-ban.",
+      "A gépi szónál hosszabb információk nem tárolhatók a regiszter fájlban.",
+      "Többnyire gépi szó méretű regiszterekből áll."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a GPIO-ra?",
+    opts: [
+      "Alapértelmezetten többnyire bemenet.",
+      "Az alapértelmezett működés konfigurálható (input vagy output).",
+      "Alapértelmezetten többnyire kimenet.",
+      "Az alapértelmezett működés érdektelen, be kell azonnal állítani a megfelelő értékre."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a Beaglebone Black-kel (BBB) kapcsolatban?",
+    opts: [
+      "A BBB 64 bites processzort tartalmaz.",
+      "Az USB porton 2 hálózati kártyaként, egy soros portként érhető el.",
+      "A BBB USB-ről táplálható, de csak perifériák (CAPE, Host USB) nélkül.",
+      "Szabad forráskódú a HW-je, a kapcsolási rajz és NYÁK terv elérhető."
+    ],
+    answer: 0
+  },
+  {
+    q: "Melyik a Board Support Package (BSP) pontos definíciója?",
+    opts: [
+      "Kernel fejlesztő környezet az adott SoC/PoP/SoP/SoM vagy SBC-hez.",
+      "Adott nyomtatott áramköri kártyához készített SW környezet annak a támogatására.",
+      "Driver könyvtár az SoC perifériák használatához.",
+      "A SoC/PoP/SoP/SoM vagy SBC gyártó által előállított SW környezet a HW támogatására."
+    ],
+    answer: 3
+  },
+  {
+    q: "Melyik állítás HAMIS a jelzésekkel (signal) kapcsolatban?",
+    opts: [
+      "A jelzés kezelő függvényben nem javasolt hosszú műveletek, rendszerhívások, stb. használata.",
+      "Minden jelzést a folyamat dolgoz fel.",
+      "A jelzések alapértelmezett feldolgozási módja jelzés függő.",
+      "A jelzések befolyásolják az éppen blokkoló rendszerhívások működését."
+    ],
+    answer: 1
+  },
+  {
+    q: "A felsorolt állítások közül melyik NEM IGAZ az API hívásokra Linux-ban?",
+    opts: [
+      "A GNU C Library (glibc) vagy annak pehelysúlyú C könyvtárak valósítják meg.",
+      "Az API hívás rendszerhívást (ABI) eredményez.",
+      "Az API az alkalmazás része.",
+      "Az API stabil, jelentős részben a POSIX szabványt követi."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a Linux I2C alrendszerrel kapcsolatban?",
+    opts: [
+      "Csak kernel driverek írását támogatja.",
+      "Csak a user-space I2C elérést támogatja.",
+      "Egyértelműen megadja, hogy az I2C eszközök funkciói hogyan láthatók user-space-ből.",
+      "Kernel és user-space driverek írását is támogatja."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a Linux kölcsönös kizárásra szolgáló megoldásai tekintetében?",
+    opts: [
+      "A mutex egy bináris szemafor számos konfigurációs opcióval (attribútummal).",
+      "A spinlock alkalmazása akkor javasolt, ha tudjuk, hogy a várakozás garantáltan rövid idejű (usec).",
+      "A Linux rwlock nem vizsgálja, hogy helyesen használjuk-e (például olvasásra lokkolva írunk-e).",
+      "A POSIX szemafor használata a javasolt a kölcsönös kizárás megoldására."
+    ],
+    answer: 3
+  },
+  {
+    q: "Melyik állítás HAMIS a Linux rendszerórákkal kapcsolatban?",
+    opts: [
+      "A UNIX timestamp a 1970. 01. 01 00:00 UTC időpont óta eltelt másodpercek száma.",
+      "A UNIX timestamp egy karakteres formátum a nyelvi beállításoknak megfelelő formátumban.",
+      "A UNIX timestamp független a téli/nyári időszámítástól.",
+      "A Timespec struktúra ns (nanosecond) felbontású."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a valós-idejű rendszerekkel kapcsolatban?",
+    opts: [
+      "20-50 ms nagyságrendű határidőkkel működik.",
+      "A rendszer válaszideje az emberi reakció idő alatti.",
+      "A Linux ilyen rendszerekben nem használható.",
+      "Garantálni kell a specifikációban megadott határidők betartását."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a szenzorokkal kapcsolatban?",
+    opts: [
+      "A szenzorok maguk is befolyásolják a fizikai környezetet.",
+      "A szenzorok felbontását a fizikai jelátalakító határozza meg.",
+      "Egy szenzor pontossága becsülhető a felbontása alapján.",
+      "A szenzorok mindig kettes komplemens kódolásban adják meg a mért fizikai mennyiséget."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a CPS adatinformáció konverziós szint tekintetében?",
+    opts: [
+      "Az adatokat több alkalmazásban fel tudjuk használni.",
+      "A feladata a beérkező adatok intelligens analízise.",
+      "Az adatok tárolása a következő szint feladata.",
+      "Feladata az esetleges szenzorhibák felderítése."
+    ],
+    answer: 2
+  },
+  {
+    q: "A main() függvénnyel kapcsolatban mely állítás HAMIS?",
+    opts: [
+      "A program környezeti változóinak a kezeléséhez más API hívást kell használni.",
+      "A visszatérési értéke a program helyes/hibás lefutását jelzi az OS-nek.",
+      "Megkapja a parancssori paraméterek számát és azok listáját.",
+      "Az első parancssori paraméter a program neve."
+    ],
+    answer: 0
+  },
+  {
+    q: "Melyik állítás IGAZ a CPS IT biztonságával kapcsolatban?",
+    opts: [
+      "A CPS rendszerek esetén a hosszú élettartam (10-50 év) alatt az IT biztonság biztosítása nagy kihívás.",
+      "A CPS intelligens összeköttetés rétegében tudjuk detektálni a szenzorokat és beavatkozókat érintő biztonsági problémákat.",
+      "A biztonsági protokollok cseréje esetén nem szükséges a CPS újraminősítése.",
+      "Az aktuálisan használt kriptográfiai algoritmusok alkalmazása évtizedekre biztosítják a CPS rendszerek IT biztonságát."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a mikrovezérlőkkel kapcsolatban?",
+    opts: [
+      "Egyszerű, in-order, nem spekulatív végrehajtású a processzora.",
+      "Tudunk rajta Linux-ot futtatni.",
+      "Külső program memória szükséges a működéséhez (pl. eMMC, NVMe, stb.).",
+      "Van MMU-ja a virtuális tárkezelés megvalósításának a támogatására."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a System on Module (SoM) megoldásokra?",
+    opts: [
+      "A SoM gyártók mindig készítenek generikus alaplapot a SoM alapú fejlesztéshez.",
+      "Meghibásodása esetén csak az alkalmazás NYÁK-kal együtt cserélhető.",
+      "Meghibásodása esetén lecsatlakoztatható az alkalmazás NYÁK-ról, magában cserélhető.",
+      "A SoM-hoz a gyártóknak adniuk kell Board Support Package (BSP) támogatást."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a getsubopt() hívással kapcsolatban?",
+    opts: [
+      "Egy adott opcióhoz tartozó összetett, több paraméterből álló beállítás esetén érdemes használni.",
+      "Egy switch-case vezérlési szerkezetben érdemes használni.",
+      "A getopt() adott opcióhoz tartozó részében hívjuk meg.",
+      "Csak kulcs-érték párokban megadott paramétereket tud feldolgozni."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a beágyazott Linux alkalmazás konfigurációjával kapcsolatban?",
+    opts: [
+      "A konfigurációs fájl szabványos formátuma a JSON Linux-ban.",
+      "A konfigurációs fájlban megadott konfiguráció a legmagasabb prioritású.",
+      "A konfigurációt egy lokális változóban tároljuk az alkalmazásban.",
+      "A program környezeti változói (ENV) is részei lehetnek a konfigurációnak."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ az UART-tal kapcsolatban?",
+    opts: [
+      "A jelszintek az UART-on egyértelműen definiáltak, bármikor összeköthető két eszköz velük.",
+      "Mivel a modern számítógépeken nincs UART, ezért használata nem lehetséges.",
+      "Elavult technológia, ezért nem szokták megvalósítani.",
+      "Minden SoC-ban megtalálható."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a PIN konfigurációval kapcsolatban?",
+    opts: [
+      "Az AM3358 esetén bármely SoC funkció bármilyen PIN-re konfigurálható.",
+      "A PIN konfigurációk csak statikusan allokálhatók az OS elindulása során.",
+      "A default konfiguráció tipikusan GPIO output.",
+      "Egy PIN-en (IC lábon) elérhető SoC periféria funkció kiválasztására szolgál."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a GPIO illesztéssel kapcsolatban?",
+    opts: [
+      "A GPIO kimenetek solenoidok közbeiktatásával pneumatikai és hidraulikai rendszerek vezérlésére is alkalmasak.",
+      "A SoC GPIO be- és kimeneteket védeni kell a túlfeszültség és túláram ellen.",
+      "A GPIO PIN-ek logikai H szintje 3.3V.",
+      "A GPIO kimenetként konfigurálva többnyire néhány mA áramot képes szolgáltatni."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a Linux periféria jogosultságok tekintetében?",
+    opts: [
+      "A periféria elérését a felhasználó csoport jogosultságainak a módosításával javasolt beállítani.",
+      "A soros port (UART) elérésére a dialout csoportba kell tenni a felhasználót.",
+      "A periféria elérés biztosítására nem javasolt a programot root jogosultsággal futtatni.",
+      "A periféria jogosultságokat a device file tulajdonos és jogosultság beállításával javasolt beállítani."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ az I2C-re?",
+    opts: [
+      "Integrált áramkörök és/vagy modulok közötti kommunikációra kitalált busz.",
+      "Az elérhető adatátviteli sebessége maximum 10 Mbit/s.",
+      "3 vezetéket használ (CLK, MOSI, MISO).",
+      "Alapesetben 8 bites címeket alkalmaz."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS SMP MCU OS-ekkel kapcsolatban?",
+    opts: [
+      "A megoldás növeli a végrehajtási időt.",
+      "A megoldás overheadje nagy.",
+      "A magok közötti dinamikus ütemezés alkalmazása javasolt a beágyazott rendszerekben.",
+      "A megoldás növeli a válaszidőt."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a jelzéskezeléssel kapcsolatban?",
+    opts: [
+      "A SIGKILL jelzést a kernel kezeli, arra nem lehet signal handler-t bejegyezni.",
+      "A jelzéseket kezelő függvényben bármilyen API hívás használható.",
+      "A jelzések a folyamatban lévő rendszerhívásokat nem befolyásolják.",
+      "A programunk nem tud jelzést generálni, azt csak a kill paranccsal lehet létrehozni."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbiak közül melyik NEM oka a beágyazott SW fejlesztés nehézségének?",
+    opts: [
+      "Az SW fejlesztési folyamat kézbentartási nehézségei.",
+      "A megfelelő szakemberek hiánya.",
+      "A diszkrét rendszerek leírási nehézségei.",
+      "Az SW eszközök rugalmassága, sokfélesége."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a körforgó (round-robin) programszervezés tekintetében?",
+    opts: [
+      "Nem alkalmaz megszakítást.",
+      "Egyszerű mikrokontrolleres szoftverek megvalósítására használjuk.",
+      "Nagy a szórása a válaszidőnek.",
+      "Kedvező az energiafelhasználás szempontjából."
+    ],
+    answer: 3
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a perifériák életciklusával kapcsolatban?",
+    opts: [
+      "A PIN konfiguráció beállítása során a periféria biztonságosan működik a SoC felépítése miatt.",
+      "A perifériák alapállapotba helyezése szükséges a SIGSTOP jelzés kezelése során.",
+      "Biztosítani kell a periféria biztonságos működését a rendszerindulás, leállás, és programhibák során is.",
+      "A FLASH memóriák (SD kártya, eMMC) nem igénylik az OS biztonságos leállítását a HDD-től eltérően."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS az eszközmeghajtókkal (kernel driver) kapcsolatban?",
+    opts: [
+      "A driver-ek többnyire hierarchikusak, egy adott eszköz alatt (pl. busz stb.) specifikus driverek vannak.",
+      "Belefordul a kernelbe, csak a kernel újrafordításával tudjuk módosítani.",
+      "A Linux-ban használhatók user-mode driverek pl. USB, I2C, SPI szabványos buszok esetén.",
+      "A hibás driver OS szintű hibát okoz, a teljes rendszer leállásával járhat."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a rendszerhívásokkal kapcsolatban?",
+    opts: [
+      "A rendszerhívások megfigyelhetők az strace nevű programmal.",
+      "A rendszerhívásokat direkt módon hívjuk meg a programunkból.",
+      "Lehetséges, de nem ajánlott saját rendszerhívások létrehozása.",
+      "A rendszerhívásoknak nagy az overheadje."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a libusb-vel kapcsolatban?",
+    opts: [
+      "USB verziótól független, képes bármilyen verziójú USB eszközt kezelni.",
+      "A libusb egy Linux-specifikus user-space driver megoldás.",
+      "Számos programozási nyelvből elérhető (C/C++, JAVA, Python, Rust).",
+      "USB-UART illesztő esetén nem javasolt a használata."
+    ],
+    answer: 1
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ a feladatok állapotátmeneteivel kapcsolatban?",
+    opts: [
+      "A feladat csak preemptív operációs rendszerekben kerülhet futó állapotból futásra kész állapotba.",
+      "Az eseményre váró feladat az esemény megérkezése után futó állapotba kerül.",
+      "Annyi feladat lehet maximum futó állapotban egy időben, ahány végrehajtó egység van a rendszerben.",
+      "Az \"eseményre vár\" állapotban lévő feladatok aktívan várakoznak (polling) az esemény bekövetkezésére."
+    ],
+    answer: 2
+  },
+  {
+    q: "Az alábbi állítások közül melyik IGAZ az eseményhurokkal kapcsolatban?",
+    opts: [
+      "A poll() rendszerhívással egy időben több fájlleíróra tudunk várakozni.",
+      "Több fájlleírót többszálú programmal hatékonyabban tudunk kezelni, mint poll()-lal.",
+      "Az epoll() használata komplexitása miatt nem javasolt.",
+      "A poll() nem képes időtúllépést kezelni."
+    ],
+    answer: 0
+  },
+  {
+    q: "Az alábbi állítások közül melyik HAMIS a megszakításokkal kapcsolatban?",
+    opts: [
+      "A megszakítások garantálják, hogy a rendszer kis válaszidővel képes a HW eseményekre reagálni.",
+      "A periféria periodikus lekérdezése (polling driver) használata gyakori a modern Linux-ban.",
+      "A megszakításokon keresztül túlterheléses támadást lehet indítani.",
+      "A megszakítás moderáció a válaszidő átlagos növekedése mellett csökkenti a megszakítások CPU erőforrás igényét."
+    ],
+    answer: 0
+  }
+];
+
+  // ═══════════════════════════════════════════════════════════
+  //  STATE
+  // ═══════════════════════════════════════════════════════════
+  let questions = [];
+  let current   = 0;
+  let score     = 0;
+  let answered  = false;
+
+  const LABELS = ["A","B","C","D"];
+  const DELAY  = 820; // ms before advancing after an answer
+
+  // DOM refs
+  const quizScreen   = document.getElementById("quiz-screen");
+  const endScreen    = document.getElementById("end-screen");
+  const qCounter     = document.getElementById("q-counter");
+  const scoreDisplay = document.getElementById("score-display");
+  const progressBar  = document.getElementById("progress-bar");
+  const questionText = document.getElementById("question-text");
+  const optionsWrap  = document.getElementById("options-wrap");
+  const feedbackChip = document.getElementById("feedback-chip");
+  const endSubtitle  = document.getElementById("end-subtitle");
+  const scoreRing    = document.getElementById("score-ring");
+  const scoreRingTxt = document.getElementById("score-ring-text");
+  const restartBtn   = document.getElementById("restart-btn");
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  HELPERS
+  // ═══════════════════════════════════════════════════════════
+  function shuffle(arr) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  INIT / RESTART
+  // ═══════════════════════════════════════════════════════════
+  function startQuiz() {
+    questions = shuffle(ALL_QUESTIONS);
+    current   = 0;
+    score     = 0;
+
+    endScreen.style.display  = "none";
+    quizScreen.style.display = "block";
+    quizScreen.classList.remove("leaving");
+
+    updateScoreDisplay();
+    renderQuestion();
+  }
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  RENDER QUESTION
+  // ═══════════════════════════════════════════════════════════
+  function renderQuestion() {
+    answered = false;
+    const total = questions.length;
+    const q     = questions[current];
+
+    qCounter.textContent     = `Question ${current + 1} of ${total}`;
+    progressBar.style.width  = `${(current / total) * 100}%`;
+    questionText.textContent = q.q;
+
+    feedbackChip.textContent = "";
+    feedbackChip.className   = "feedback-chip";
+
+    // Build option buttons
+    optionsWrap.innerHTML = "";
+    q.opts.forEach((opt, i) => {
+      const btn = document.createElement("button");
+      btn.className    = "option-btn";
+      btn.dataset.label = LABELS[i];
+      btn.dataset.index = i;
+      btn.textContent  = opt;
+      btn.addEventListener("click", handleAnswer);
+      optionsWrap.appendChild(btn);
+    });
+  }
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  HANDLE ANSWER
+  // ═══════════════════════════════════════════════════════════
+  function handleAnswer(e) {
+    if (answered) return;
+    answered = true;
+
+    const chosen  = parseInt(e.currentTarget.dataset.index);
+    const correct = questions[current].answer;
+    const isRight = chosen === correct;
+
+    // Disable all buttons
+    const btns = optionsWrap.querySelectorAll(".option-btn");
+    btns.forEach(btn => btn.disabled = true);
+
+    // Highlight
+    btns[correct].classList.add("correct");
+    if (!isRight) btns[chosen].classList.add("wrong");
+
+    // Score
+    if (isRight) score++;
+    updateScoreDisplay();
+
+    // Feedback chip
+    feedbackChip.textContent = isRight
+      ? "✓  Correct!"
+      : `✗  The answer was: ${questions[current].opts[correct]}`;
+    feedbackChip.className = `feedback-chip show ${isRight ? "ok" : "no"}`;
+
+    // Advance
+    setTimeout(advanceOrEnd, DELAY);
+  }
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  ADVANCE OR SHOW END
+  // ═══════════════════════════════════════════════════════════
+  function advanceOrEnd() {
+    current++;
+    if (current < questions.length) {
+      // Slide-out animation then re-render
+      quizScreen.classList.add("leaving");
+      setTimeout(() => {
+        quizScreen.classList.remove("leaving");
+        renderQuestion();
+      }, 280);
+    } else {
+      showEndScreen();
+    }
+  }
+
+
+  // ═══════════════════════════════════════════════════════════
+  //  END SCREEN
+  // ═══════════════════════════════════════════════════════════
+  function showEndScreen() {
+    quizScreen.style.display = "none";
+    endScreen.style.display  = "block";
+
+    const total = questions.length;
+    const pct   = score / total;
+
+    scoreRingTxt.textContent   = `${score}/${total}`;
+    scoreRing.style.setProperty("--pct", `${Math.round(pct * 360)}deg`);
+
+    const msgs = pct === 1
+      ? "Perfect score — flawless! 🎉"
+      : pct >= 0.8
+        ? "Excellent work!"
+        : pct >= 0.5
+          ? "Good effort — keep going!"
+          : "Room to grow — give it another shot!";
+    endSubtitle.textContent = msgs;
+  }
+
+  function updateScoreDisplay() {
+    scoreDisplay.textContent = `Score: ${score}`;
+  }
+
+  // Restart
+  restartBtn.addEventListener("click", startQuiz);
+
+  // Kick off
+  startQuiz();
+</script>
+</body>
+</html>
